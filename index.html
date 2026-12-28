@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>श्री जगदंबा - Billing System</title>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f1e9;font-family:Arial,sans-serif;color:#333}
+header{background:linear-gradient(120deg,#710000,#bd8510);color:#fff;text-align:center;padding:20px 12px}
+header h1{margin:5px;font-size:25px}
+header p{margin:5px}
+.container{max-width:1050px;margin:auto;padding:14px}
+.card{background:#fff;padding:17px;margin:14px 0;border-radius:12px;box-shadow:0 3px 12px #0001}
+h2,h3{color:#850000}
+input,textarea,select{width:100%;padding:12px;margin:6px 0 13px;border:1px solid #ccc;border-radius:7px;font-size:15px}
+label{font-weight:bold;font-size:14px}
+button{border:0;padding:12px 16px;border-radius:7px;color:#fff;background:#850000;font-size:14px;margin:4px;cursor:pointer}
+button:disabled{opacity:.6;cursor:not-allowed}
+.green{background:#16803c}
+.gold{background:#a87500}
+.blue{background:#1769aa}
+.red{background:#b00020}
+.gray{background:#555}
+nav{background:#410000;display:flex;flex-wrap:wrap;justify-content:center}
+nav button{background:transparent;margin:2px}
+nav button.active{background:#bd8510}
+.page{display:none}
+.page.active{display:block}
+.row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:7px}
+.item{border:1px solid #ddd;padding:10px;border-radius:8px;margin:10px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:#fff;padding:15px;border-left:4px solid #a87500;border-radius:8px}
+.stat strong{display:block;color:#850000;font-size:20px;margin-top:7px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{padding:10px;border:1px solid #ddd;text-align:left;font-size:13px}
+th{background:#850000;color:white}
+#login{position:fixed;inset:0;background:#710000;z-index:10;display:flex;align-items:center;justify-content:center;padding:18px}
+.loginbox{background:#fff;padding:25px;border-radius:12px;width:100%;max-width:380px}
+.muted{color:#777;font-size:12px}
+.actions{display:flex;flex-wrap:wrap;gap:5px}
+#message{font-weight:bold}
+.account-tabs{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}
+.account-box{background:#fff8e9;border:1px solid #e6d3a5;padding:12px;border-radius:8px;margin:10px 0}
+.report-total{font-size:19px;color:#850000;font-weight:bold}
+@media(max-width:650px){
+ .stats{grid-template-columns:1fr 1fr}
+ .row{grid-template-columns:1fr 1fr}
+ .row .wide{grid-column:span 2}
+}
+@media(max-width:380px){.stats{grid-template-columns:1fr}}
+</style>
+</head>
+
+<body>
+
+<div id="login">
+ <div class="loginbox">
+  <h2 style="text-align:center">॥ श्री जगदंबा ॥</h2>
+  <p style="text-align:center">Admin Login</p>
+  <label>Email</label>
+  <input id="email" type="email" placeholder="Admin Email" autocomplete="username">
+  <label>Password</label>
+  <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+  <button style="width:100%" onclick="login()">प्रवेश करा</button>
+  <p id="loginError" style="color:#b00020"></p>
+  <p class="muted">फक्त अधिकृत Admin वापरकर्त्यांसाठी.</p>
+ </div>
+</div>
+
+<header>
+ <h1>॥ श्री जगदंबा फुल भंडार ॥</h1>
+ <p>फुल भंडार व इव्हेंट डेकोरेशन</p>
+ <small>Billing & Customer Management System</small>
+</header>
+
+<nav id="navigation">
+ <button class="active" onclick="showPage('billing',this)">नवीन बिल</button>
+ <button onclick="showPage('history',this)">जुनी बिले</button>
+ <button onclick="showPage('customers',this)">ग्राहक</button>
+ <button onclick="showPage('accounts',this)">दैनंदिन हिशोब</button>
+ <button onclick="logout()">Logout</button>
+</nav>
+
+<div class="container" id="app" style="display:none">
+
+<!-- BILLING PAGE -->
+<section id="billing" class="page active">
+ <h2>नवीन बिल तयार करा</h2>
+
+ <div class="card">
+  <h3>ग्राहकाची माहिती</h3>
+  <label>ग्राहकाचे नाव *</label>
+  <input id="custName" placeholder="ग्राहकाचे पूर्ण नाव">
+
+  <label>मोबाईल नंबर</label>
+  <input id="custPhone" type="tel" inputmode="numeric" maxlength="15"
+  placeholder="मोबाईल नंबर" onblur="findCustomer()">
+
+  <label>पत्ता</label>
+  <textarea id="custAddress" rows="2" placeholder="ग्राहकाचा पत्ता"></textarea>
+
+  <label>बिलाचा प्रकार</label>
+  <select id="billType">
+   <option>फुल व हार</option>
+   <option>पूजा साहित्य</option>
+   <option>इव्हेंट डेकोरेशन</option>
+   <option>लग्न डेकोरेशन</option>
+   <option>वास्तुशांती</option>
+   <option>इतर</option>
+  </select>
+ </div>
+
+ <div class="card">
+  <h3>वस्तू / सेवांची माहिती</h3>
+  <div id="items"></div>
+  <button class="gold" onclick="addItem()">+ वस्तू जोडा</button>
+ </div>
+
+ <div class="card">
+  <h3>बिलाचा हिशोब</h3>
+  <label>Discount (₹)</label>
+  <input id="discount" type="number" min="0" step="0.01" value="0" oninput="calculate()">
+
+  <label>भरलेली रक्कम (₹)</label>
+  <input id="paid" type="number" min="0" step="0.01" value="0" oninput="calculate()">
+
+  <div class="stats">
+   <div class="stat">एकूण<strong id="subtotal">₹0.00</strong></div>
+   <div class="stat">Grand Total<strong id="grand">₹0.00</strong></div>
+   <div class="stat">बाकी<strong id="due">₹0.00</strong></div>
+  </div>
+
+  <button class="green" id="saveBtn" onclick="saveBill()">बिल सेव्ह करा</button>
+  <button class="gold" onclick="calculate()">हिशोब तपासा</button>
+  <p id="message"></p>
+ </div>
+
+ <div class="card" id="lastBillArea" style="display:none">
+  <h3>बिल तयार झाले!</h3>
+  <p id="lastBillNumber"></p>
+  <div class="actions">
+   <button class="blue" onclick="printLastBill()">PDF / Print</button>
+   <button class="green" onclick="shareLastBill()">WhatsApp पाठवा</button>
+  </div>
+ </div>
+</section>
+
+<!-- OLD BILLS -->
+<section id="history" class="page">
+ <h2>जुन्या बिलांची माहिती</h2>
+ <div class="card">
+  <input id="searchBill" placeholder="बिल नंबर / ग्राहकाचे नाव / मोबाईल शोधा" oninput="loadBills()">
+  <button onclick="loadBills()">Refresh</button>
+  <div class="tablewrap">
+   <table>
+    <thead>
+     <tr>
+      <th>बिल नं.</th><th>ग्राहक</th><th>एकूण</th>
+      <th>भरले</th><th>बाकी</th><th>तारीख</th><th>बिल</th>
+     </tr>
+    </thead>
+    <tbody id="billList"></tbody>
+   </table>
+  </div>
+ </div>
+</section>
+
+<!-- CUSTOMERS -->
+<section id="customers" class="page">
+ <h2>ग्राहकांची माहिती</h2>
+ <div class="card">
+  <input id="searchCustomer" placeholder="ग्राहकाचे नाव किंवा मोबाईल शोधा" oninput="loadCustomers()">
+  <div class="tablewrap">
+   <table>
+    <thead><tr><th>नाव</th><th>मोबाईल</th><th>पत्ता</th></tr></thead>
+    <tbody id="customerList"></tbody>
+   </table>
+  </div>
+ </div>
+</section>
+
+<!-- ACCOUNTS PAGE -->
+<section id="accounts" class="page">
+ <h2>दैनंदिन जमा व खर्च हिशोब</h2>
+
+ <div class="card">
+  <h3>विभाग निवडा</h3>
+  <label>व्यवसाय विभाग</label>
+  <select id="accDepartment">
+   <option value="हॉटेल">हॉटेल</option>
+   <option value="पूजन सामग्री">पूजन सामग्री</option>
+   <option value="फुल व इव्हेंट डेकोरेशन">फुल व इव्हेंट डेकोरेशन</option>
+  </select>
+ </div>
+
+ <!-- DAILY INCOME -->
+ <div class="card">
+  <h3>दैनिक गल्ला / जमा नोंद</h3>
+  <label>तारीख</label>
+  <input type="date" id="incomeDate">
+
+  <label>रोख जमा (₹)</label>
+  <input type="number" id="incomeCash" min="0" step="0.01" placeholder="रोख रक्कम">
+
+  <label>UPI जमा (₹)</label>
+  <input type="number" id="incomeUPI" min="0" step="0.01" placeholder="UPI रक्कम">
+
+  <label>इतर जमा (₹)</label>
+  <input type="number" id="incomeOther" min="0" step="0.01" placeholder="इतर जमा">
+
+  <button class="green" id="incomeSaveBtn" onclick="saveDailyIncome()">दैनिक जमा सेव्ह करा</button>
+  <p class="muted">या विभागासाठी त्या दिवसाची जमा नोंद येथे करा.</p>
+ </div>
+
+ <!-- DAILY EXPENSE -->
+ <div class="card">
+  <h3>दैनिक खर्च नोंद</h3>
+  <label>तारीख</label>
+  <input type="date" id="expenseDate">
+
+  <label>खर्चाचे नाव / कारण</label>
+  <input type="text" id="expenseName" placeholder="उदा. भाजी खरेदी, फुले खरेदी, पेट्रोल">
+
+  <label>खर्चाची श्रेणी</label>
+  <select id="expenseCategory">
+   <option>माल खरेदी</option>
+   <option>वाहतूक</option>
+   <option>मजुरी</option>
+   <option>दुकान खर्च</option>
+   <option>वीज बिल</option>
+   <option>भाडे</option>
+   <option>इतर</option>
+  </select>
+
+  <label>खर्चाची रक्कम (₹)</label>
+  <input type="number" id="expenseAmount" min="0" step="0.01" placeholder="रक्कम">
+
+  <label>पेमेंट पद्धत</label>
+  <select id="expenseMode">
+   <option value="रोख">रोख</option>
+   <option value="UPI">UPI</option>
+   <option value="इतर">इतर</option>
+  </select>
+
+  <button class="red" id="expenseSaveBtn" onclick="saveDailyExpense()">खर्च सेव्ह करा</button>
+ </div>
+
+ <!-- DAILY REPORT -->
+ <div class="card">
+  <h3>दैनिक रिपोर्ट</h3>
+  <label>रिपोर्टची तारीख</label>
+  <input type="date" id="dailyReportDate">
+  <button class="blue" onclick="loadDailyAccounts()">दैनिक रिपोर्ट पहा</button>
+  <div id="dailyReport"></div>
+ </div>
+
+ <!-- MONTHLY REPORT -->
+ <div class="card">
+  <h3>मासिक रिपोर्ट</h3>
+  <label>महिना निवडा</label>
+  <input type="month" id="monthlyReportMonth">
+  <button class="blue" onclick="loadMonthlyAccounts()">मासिक रिपोर्ट पहा</button>
+  <div id="monthlyReport"></div>
+ </div>
+
+ <!-- ALL DEPARTMENT REPORT -->
+ <div class="card">
+  <h3>तिन्ही विभागांचा एकत्रित रिपोर्ट</h3>
+  <label>महिना निवडा</label>
+  <input type="month" id="allReportMonth">
+  <button class="gold" onclick="loadAllDepartmentReport()">एकत्रित रिपोर्ट पहा</button>
+  <div id="allDepartmentReport"></div>
+ </div>
+
+ <div class="card">
+  <h3>महत्त्वाची सूचना</h3>
+  <p class="muted">
+   जमा म्हणजे रोख + UPI + इतर जमा. निवडलेल्या विभागातील खर्च वजा करून
+   निव्वळ जमा दाखवली जाते. हा रोख प्रवाहाचा हिशोब आहे; तो आपोआप
+   नफ्याचा हिशोब ठरत नाही.
+  </p>
+ </div>
+</section>
+
+</div>
+
+<script>
+/* FIREBASE CONFIGURATION */
+const firebaseConfig = {
+ apiKey: "AIzaSyAPcKkSbgt-_VNIWQsgM9kZ3vQTMwKSb1g",
+ authDomain: "shri-jagadamba-billing.firebaseapp.com",
+ projectId: "shri-jagadamba-billing",
+ storageBucket: "shri-jagadamba-billing.firebasestorage.app",
+ messagingSenderId: "150647656949",
+ appId: "1:150647656949:web:c707c059ebf0993dc050bc",
+ measurementId: "G-9WRWNQW9K8"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(), db=firebase.firestore();
+
+let lastBill=null, saving=false;
+
+/* COMMON FUNCTIONS */
+function todayString(){
+ const d=new Date();
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function monthString(){
+ return todayString().slice(0,7);
+}
+function setAccountDates(){
+ const today=todayString();
+ ["incomeDate","expenseDate","dailyReportDate"].forEach(id=>{
+  const el=document.getElementById(id);
+  if(el&&!el.value)el.value=today;
+ });
+ ["monthlyReportMonth","allReportMonth"].forEach(id=>{
+  const el=document.getElementById(id);
+  if(el&&!el.value)el.value=monthString();
+ });
+}
+function safeNumber(id){
+ const v=Number(document.getElementById(id).value);
+ return Number.isFinite(v)&&v>0?v:0;
+}
+function money(n){
+ return "₹"+Number(n||0).toLocaleString("en-IN",{
+  minimumFractionDigits:2,maximumFractionDigits:2
+ });
+}
+function esc(v){
+ return String(v??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+/* LOGIN */
+async function login(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const err=document.getElementById("loginError");
+ err.textContent="";
+ if(!email||!password){err.textContent="Email आणि Password भरा.";return;}
+ try{await auth.signInWithEmailAndPassword(email,password);}
+ catch(e){err.textContent="Login समस्या: "+friendlyError(e);}
+}
+function friendlyError(e){
+ const m=e&&e.code;
+ if(m==="auth/invalid-credential"||m==="auth/wrong-password"||m==="auth/user-not-found")
+  return "Email किंवा Password चुकीचा आहे.";
+ if(m==="auth/too-many-requests")return "अनेक प्रयत्न झाले. थोड्या वेळाने पुन्हा प्रयत्न करा.";
+ if(m==="auth/network-request-failed")return "इंटरनेट कनेक्शन तपासा.";
+ return (e&&e.message)||"अज्ञात समस्या";
+}
+async function logout(){
+ try{await auth.signOut();}
+ catch(e){alert(friendlyError(e));}
+}
+auth.onAuthStateChanged(async user=>{
+ document.getElementById("login").style.display=user?"none":"flex";
+ document.getElementById("app").style.display=user?"block":"none";
+ if(user){
+  addItemIfEmpty();
+  setAccountDates();
+  await loadBills();
+  await loadCustomers();
+ }
+});
+
+/* NAVIGATION */
+function showPage(id,btn){
+ document.querySelectorAll(".page").forEach(x=>x.classList.remove("active"));
+ document.getElementById(id).classList.add("active");
+ document.querySelectorAll("#navigation button").forEach(x=>x.classList.remove("active"));
+ btn.classList.add("active");
+ if(id==="history")loadBills();
+ if(id==="customers")loadCustomers();
+ if(id==="accounts"){
+  setAccountDates();
+  loadDailyAccounts();
+ }
+}
+
+/* BILL ITEMS */
+let itemCount=0;
+function addItemIfEmpty(){
+ if(!document.querySelector(".item"))addItem();
+}
+function addItem(name="",qty="",rate=""){
+ itemCount++;
+ const div=document.createElement("div");
+ div.className="item";
+ div.innerHTML=`<div class="row">
+ <div class="wide"><label>वस्तू / सेवेचे नाव</label><input class="iname" placeholder="उदा. फुलांचा हार"></div>
+ <div><label>नग</label><input class="iqty" type="number" min="0" step="any" placeholder="1"></div>
+ <div><label>दर ₹</label><input class="irate" type="number" min="0" step="any" placeholder="250"></div>
+ </div><div class="actions"><button class="red" type="button">वस्तू काढा</button></div>`;
+ div.querySelector(".iname").value=name;
+ div.querySelector(".iqty").value=qty;
+ div.querySelector(".irate").value=rate;
+ div.querySelector("button").onclick=()=>{div.remove();calculate();};
+ div.querySelectorAll("input").forEach(x=>x.addEventListener("input",calculate));
+ document.getElementById("items").appendChild(div);
+ calculate();
+}
+function getItems(){
+ const out=[];
+ document.querySelectorAll(".item").forEach(div=>{
+  const name=div.querySelector(".iname").value.trim();
+  const qty=Number(div.querySelector(".iqty").value);
+  const rate=Number(div.querySelector(".irate").value);
+  if(name&&qty>0&&rate>=0&&Number.isFinite(qty)&&Number.isFinite(rate))
+   out.push({name,qty,rate,amount:Math.round(qty*rate*100)/100});
+ });
+ return out;
+}
+function calculate(){
+ const items=getItems(),total=items.reduce((s,x)=>s+x.amount,0);
+ const discount=Math.max(0,Number(document.getElementById("discount").value)||0);
+ const grand=Math.max(0,total-discount);
+ const paid=Math.max(0,Number(document.getElementById("paid").value)||0);
+ const due=Math.max(0,grand-paid);
+ document.getElementById("subtotal").textContent=money(total);
+ document.getElementById("grand").textContent=money(grand);
+ document.getElementById("due").textContent=money(due);
+ return {items,total,discount,grand,paid,due};
+}
+
+/* CUSTOMER LOOKUP */
+async function findCustomer(){
+ const phone=document.getElementById("custPhone").value.trim();
+ const digits=phone.replace(/\D/g,"");
+ if(!digits)return;
+ try{
+  const s=await db.collection("customers").doc(digits).get();
+  if(s.exists){
+   const c=s.data();
+   document.getElementById("custName").value=c.name||"";
+   document.getElementById("custAddress").value=c.address||"";
+  }
+ }catch(e){console.warn(e);}
+}
+
+/* SAVE BILL */
+async function saveBill(){
+ if(saving)return;
+ if(!auth.currentUser){alert("कृपया प्रथम Login करा.");return;}
+
+ const name=document.getElementById("custName").value.trim();
+ const phone=document.getElementById("custPhone").value.trim();
+ const address=document.getElementById("custAddress").value.trim();
+ const type=document.getElementById("billType").value;
+ const b=calculate();
+
+ if(!name||!b.items.length){
+  alert("ग्राहकाचे नाव आणि किमान एक योग्य वस्तू भरा.");return;
+ }
+ if(b.paid>b.grand){alert("भरलेली रक्कम बिलापेक्षा जास्त आहे.");return;}
+ if(b.discount>b.total){alert("Discount हा एकूण रकमेपेक्षा जास्त असू शकत नाही.");return;}
+
+ const phoneDigits=phone.replace(/\D/g,"");
+ saving=true;
+ const btn=document.getElementById("saveBtn");
+ btn.disabled=true;
+ btn.textContent="सेव्ह होत आहे...";
+
+ try{
+  const billRef=db.collection("bills").doc();
+  const counterRef=db.collection("settings").doc("billCounter");
+  const now=new Date();
+  const date=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+  let billNo="";
+
+  await db.runTransaction(async tx=>{
+   const cs=await tx.get(counterRef);
+   const next=(cs.exists?Number(cs.data().value||0):0)+1;
+   billNo="SJ-"+String(next).padStart(5,"0");
+   const bill={
+    billNo,customer:name,phone,address,type,items:b.items,
+    total:b.total,discount:b.discount,grand:b.grand,
+    paid:b.paid,due:b.due,date,
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()
+   };
+   tx.set(counterRef,{value:next});
+   tx.set(billRef,bill);
+  });
+
+  const saved={
+   billNo,customer:name,phone,address,type,items:b.items,
+   total:b.total,discount:b.discount,grand:b.grand,
+   paid:b.paid,due:b.due,date
+  };
+
+  if(phoneDigits){
+   await db.collection("customers").doc(phoneDigits).set({
+    name,phone,address,
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+   },{merge:true});
+  }
+
+  lastBill=saved;
+  document.getElementById("lastBillArea").style.display="block";
+  document.getElementById("lastBillNumber").textContent="बिल क्रमांक: "+billNo;
+
+  const msg=document.getElementById("message");
+  msg.textContent="बिल Firebase मध्ये सेव्ह झाले!";
+  msg.style.color="green";
+
+  document.getElementById("items").innerHTML="";
+  addItem();
+  document.getElementById("custName").value="";
+  document.getElementById("custPhone").value="";
+  document.getElementById("custAddress").value="";
+  document.getElementById("discount").value=0;
+  document.getElementById("paid").value=0;
+
+  calculate();
+  await loadBills();
+  await loadCustomers();
+
+ }catch(e){
+  alert("बिल सेव्ह करताना समस्या: "+friendlyError(e));
+ }
+ finally{
+  saving=false;
+  btn.disabled=false;
+  btn.textContent="बिल सेव्ह करा";
+ }
+}
+
+/* PRINT BILL */
+function printBill(b){
+ const rows=(b.items||[]).map((i,n)=>`<tr>
+ <td>${n+1}</td><td>${esc(i.name)}</td><td>${esc(i.qty)}</td>
+ <td>${money(i.rate)}</td><td>${money(i.amount)}</td>
+ </tr>`).join("");
+
+ const w=window.open("","_blank");
+ if(!w){alert("Browser Pop-up परवानगी द्या.");return;}
+
+ w.document.write(`<!DOCTYPE html><html lang="mr"><head>
+ <meta charset="UTF-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>${esc(b.billNo)}</title>
+ <style>
+ body{font-family:Arial,sans-serif;padding:25px;color:#333;max-width:800px;margin:auto}
+ .head{text-align:center;border-bottom:3px solid #a87500;padding-bottom:15px}
+ .head h1{color:#850000;margin:5px;font-size:30px}
+ .title{background:#850000;color:white;text-align:center;padding:10px;margin:20px 0}
+ .details{display:flex;justify-content:space-between;gap:15px;line-height:2;flex-wrap:wrap}
+ table{width:100%;border-collapse:collapse;margin-top:20px}
+ th{background:#850000;color:white}
+ td,th{border:1px solid #ccc;padding:10px;text-align:left}
+ .summary{width:290px;max-width:100%;margin:20px 0 20px auto;line-height:2}
+ .grand{font-size:22px;color:#850000;border-top:2px solid #850000;padding-top:7px}
+ .foot{text-align:center;margin-top:35px;border-top:1px dashed #999;padding:15px}
+ .print{text-align:center;margin-top:20px}
+ button{padding:12px 25px;background:#850000;color:white;border:0}
+ @media print{.print{display:none}body{padding:10px}}
+ </style></head><body>
+ <div class="head"><h1>॥ श्री जगदंबा ॥</h1>
+ <h2>फुल भंडार व इव्हेंट डेकोरेशन</h2>
+ <p>बीड बायपास रोड, बाळापूर, छत्रपती संभाजीनगर</p>
+ <p>मोबाईल: 8806298182</p></div>
+ <div class="title">विक्री बिल</div>
+ <div class="details">
+ <div><b>ग्राहक माहिती</b><br>नाव: ${esc(b.customer)}
+ <br>मोबाईल: ${esc(b.phone)}<br>पत्ता: ${esc(b.address)}
+ <br>प्रकार: ${esc(b.type)}</div>
+ <div><b>बिल माहिती</b><br>बिल नं: ${esc(b.billNo)}
+ <br>तारीख: ${esc(b.date)}</div></div>
+ <table><thead><tr><th>क्र.</th><th>वस्तू / सेवा</th><th>नग</th><th>दर</th><th>रक्कम</th></tr></thead>
+ <tbody>${rows}</tbody></table>
+ <div class="summary">एकूण: ${money(b.total)}
+ <br>Discount: ${money(b.discount)}
+ <div class="grand">एकूण बिल: ${money(b.grand)}</div>
+ भरले: ${money(b.paid)}<br>बाकी: ${money(b.due)}</div>
+ <div class="foot"><h3>धन्यवाद!</h3><p>पुन्हा भेट द्या.</p>
+ <b>॥ श्री जगदंबा प्रसन्न ॥</b></div>
+ <div class="print"><button onclick="window.print()">Print / Save PDF</button></div>
+ </body></html>`);
+ w.document.close();
+}
+function printLastBill(){if(lastBill)printBill(lastBill);}
+function shareLastBill(){
+ if(!lastBill)return;
+ const b=lastBill,phone=(b.phone||"").replace(/\D/g,"");
+ const text=`॥ श्री जगदंबा फुल भंडार ॥
+बिल क्रमांक: ${b.billNo}
+तारीख: ${b.date}
+ग्राहक: ${b.customer}
+एकूण: ${money(b.total)}
+Discount: ${money(b.discount)}
+एकूण बिल: ${money(b.grand)}
+भरले: ${money(b.paid)}
+बाकी: ${money(b.due)}
+धन्यवाद!`;
+ window.open("https://wa.me/"+(phone.length===10?"91"+phone:phone)+"?text="+encodeURIComponent(text),"_blank");
+}
+
+/* LOAD OLD BILLS */
+async function loadBills(){
+ if(!auth.currentUser)return;
+ try{
+  const snap=await db.collection("bills").get();
+  let data=snap.docs.map(d=>({id:d.id,...d.data()}));
+  data.sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  const search=(document.getElementById("searchBill").value||"").toLowerCase();
+
+  if(search)data=data.filter(x=>
+   (x.billNo||"").toLowerCase().includes(search)||
+   (x.customer||"").toLowerCase().includes(search)||
+   (x.phone||"").includes(search)
+  );
+
+  document.getElementById("billList").innerHTML=data.map(x=>`<tr>
+  <td>${esc(x.billNo)}</td><td>${esc(x.customer)}</td>
+  <td>${money(x.grand)}</td><td>${money(x.paid)}</td>
+  <td>${money(x.due)}</td><td>${esc(x.date)}</td>
+  <td><button class="gold" onclick="reprint('${esc(x.id)}')">Print</button>
+  <button class="green" onclick="shareOld('${esc(x.id)}')">WhatsApp</button></td>
+  </tr>`).join("")||'<tr><td colspan="7">अजून कोणतेही बिल उपलब्ध नाही.</td></tr>';
+
+ }catch(e){alert("बिले मिळाली नाहीत: "+friendlyError(e));}
+}
+async function reprint(id){
+ try{
+  const d=await db.collection("bills").doc(id).get();
+  if(d.exists)printBill(d.data());
+  else alert("हे बिल सापडले नाही.");
+ }catch(e){alert(friendlyError(e));}
+}
+async function shareOld(id){
+ try{
+  const d=await db.collection("bills").doc(id).get();
+  if(!d.exists)return;
+  const b=d.data(),phone=(b.phone||"").replace(/\D/g,"");
+  const text=`श्री जगदंबा फुल भंडार
+बिल नं: ${b.billNo}
+ग्राहक: ${b.customer}
+एकूण बिल: ${money(b.grand)}
+भरले: ${money(b.paid)}
+बाकी: ${money(b.due)}
+धन्यवाद!`;
+  window.open("https://wa.me/"+(phone.length===10?"91"+phone:phone)+"?text="+encodeURIComponent(text),"_blank");
+ }catch(e){alert(friendlyError(e));}
+}
+
+/* LOAD CUSTOMERS */
+async function loadCustomers(){
+ if(!auth.currentUser)return;
+ try{
+  const snap=await db.collection("customers").get();
+  let data=snap.docs.map(d=>d.data());
+  const search=(document.getElementById("searchCustomer").value||"").toLowerCase();
+  if(search)data=data.filter(x=>
+   (x.name||"").toLowerCase().includes(search)||
+   (x.phone||"").includes(search)
+  );
+  data.sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  document.getElementById("customerList").innerHTML=data.map(x=>`<tr>
+  <td>${esc(x.name)}</td><td>${esc(x.phone)}</td><td>${esc(x.address)}</td>
+  </tr>`).join("")||'<tr><td colspan="3">ग्राहकांची माहिती उपलब्ध नाही.</td></tr>';
+ }catch(e){alert("ग्राहक मिळाले नाहीत: "+friendlyError(e));}
+}
+
+/* =========================================
+   DAILY ACCOUNTS - NEW FEATURES
+========================================= */
+
+/* SAVE DAILY INCOME */
+async function saveDailyIncome(){
+ if(!auth.currentUser){alert("प्रथम Login करा.");return;}
+
+ const department=document.getElementById("accDepartment").value;
+ const date=document.getElementById("incomeDate").value;
+ const cash=safeNumber("incomeCash");
+ const upi=safeNumber("incomeUPI");
+ const other=safeNumber("incomeOther");
+ const total=cash+upi+other;
+
+ if(!date){alert("तारीख निवडा.");return;}
+ if(total<=0){alert("किमान एक जमा रक्कम भरा.");return;}
+
+ const btn=document.getElementById("incomeSaveBtn");
+ btn.disabled=true;
+ btn.textContent="सेव्ह होत आहे...";
+
+ try{
+  await db.collection("dailyAccounts").add({
+   department,
+   date,
+   type:"income",
+   cash,upi,other,total,
+   createdAt:firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  alert("दैनिक जमा यशस्वीपणे सेव्ह झाली.");
+  document.getElementById("incomeCash").value="";
+  document.getElementById("incomeUPI").value="";
+  document.getElementById("incomeOther").value="";
+  await loadDailyAccounts();
+
+ }catch(e){
+  alert("जमा सेव्ह झाली नाही: "+friendlyError(e));
+ }
+ finally{
+  btn.disabled=false;
+  btn.textContent="दैनिक जमा सेव्ह करा";
+ }
+}
+
+/* SAVE DAILY EXPENSE */
+async function saveDailyExpense(){
+ if(!auth.currentUser){alert("प्रथम Login करा.");return;}
+
+ const department=document.getElementById("accDepartment").value;
+ const date=document.getElementById("expenseDate").value;
+ const name=document.getElementById("expenseName").value.trim();
+ const category=document.getElementById("expenseCategory").value;
+ const amount=safeNumber("expenseAmount");
+ const mode=document.getElementById("expenseMode").value;
+
+ if(!date){alert("खर्चाची तारीख निवडा.");return;}
+ if(!name){alert("खर्चाचे कारण लिहा.");return;}
+ if(amount<=0){alert("योग्य खर्चाची रक्कम भरा.");return;}
+
+ const btn=document.getElementById("expenseSaveBtn");
+ btn.disabled=true;
+ btn.textContent="सेव्ह होत आहे...";
+
+ try{
+  await db.collection("dailyAccounts").add({
+   department,
+   date,
+   type:"expense",
+   name,category,amount,mode,
+   createdAt:firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  alert("खर्च यशस्वीपणे सेव्ह झाला.");
+  document.getElementById("expenseName").value="";
+  document.getElementById("expenseAmount").value="";
+  await loadDailyAccounts();
+
+ }catch(e){
+  alert("खर्च सेव्ह झाला नाही: "+friendlyError(e));
+ }
+ finally{
+  btn.disabled=false;
+  btn.textContent="खर्च सेव्ह करा";
+ }
+}
+
+/* GET ACCOUNT RECORDS */
+async function getAccountData(){
+ const snap=await db.collection("dailyAccounts").get();
+ return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
+
+/* CALCULATE TOTALS */
+function accountSummary(records){
+ const result={
+  cash:0,upi:0,other:0,income:0,
+  expense:0,cashExpense:0,upiExpense:0,otherExpense:0,
+  cashBalance:0,net:0
+ };
+
+ records.forEach(x=>{
+  if(x.type==="income"){
+   result.cash+=Number(x.cash||0);
+   result.upi+=Number(x.upi||0);
+   result.other+=Number(x.other||0);
+   result.income+=Number(x.total||0);
+  }
+  if(x.type==="expense"){
+   const amount=Number(x.amount||0);
+   result.expense+=amount;
+   if(x.mode==="रोख")result.cashExpense+=amount;
+   else if(x.mode==="UPI")result.upiExpense+=amount;
+   else result.otherExpense+=amount;
+  }
+ });
+
+ result.cashBalance=result.cash-result.cashExpense;
+ result.net=result.income-result.expense;
+ return result;
+}
+
+/* REPORT HTML */
+function summaryHTML(s){
+ return `
+ <div class="stats">
+  <div class="stat">रोख जमा<strong>${money(s.cash)}</strong></div>
+  <div class="stat">UPI जमा<strong>${money(s.upi)}</strong></div>
+  <div class="stat">इतर जमा<strong>${money(s.other)}</strong></div>
+  <div class="stat">एकूण जमा<strong>${money(s.income)}</strong></div>
+  <div class="stat">एकूण खर्च<strong>${money(s.expense)}</strong></div>
+  <div class="stat">निव्वळ जमा<strong>${money(s.net)}</strong></div>
+ </div>
+ <div class="account-box">
+  <p>रोख जमा: <b>${money(s.cash)}</b></p>
+  <p>रोख खर्च: <b>${money(s.cashExpense)}</b></p>
+  <p>रोख शिल्लक (नोंदीनुसार): <b>${money(s.cashBalance)}</b></p>
+  <hr>
+  <p>UPI खर्च: <b>${money(s.upiExpense)}</b></p>
+  <p>इतर खर्च: <b>${money(s.otherExpense)}</b></p>
+ </div>`;
+}
+
+/* DAILY REPORT */
+async function loadDailyAccounts(){
+ if(!auth.currentUser)return;
+
+ const date=document.getElementById("dailyReportDate").value;
+ const department=document.getElementById("accDepartment").value;
+ if(!date){alert("रिपोर्टची तारीख निवडा.");return;}
+
+ const area=document.getElementById("dailyReport");
+ area.innerHTML="रिपोर्ट लोड होत आहे...";
+
+ try{
+  const all=await getAccountData();
+  const records=all.filter(x=>x.date===date&&x.department===department);
+  const incomes=records.filter(x=>x.type==="income");
+  const expenses=records.filter(x=>x.type==="expense");
+  const s=accountSummary(records);
+
+  let html=`<h3>${esc(department)} - ${esc(date)}</h3>`;
+  html+=summaryHTML(s);
+
+  html+=`<h3>जमा नोंदी</h3>
+  <div class="tablewrap"><table>
+  <thead><tr><th>रोख</th><th>UPI</th><th>इतर</th><th>एकूण</th></tr></thead><tbody>`;
+
+  html+=incomes.map(x=>`<tr>
+  <td>${money(x.cash)}</td><td>${money(x.upi)}</td>
+  <td>${money(x.other)}</td><td>${money(x.total)}</td></tr>`).join("");
+
+  if(!incomes.length)html+='<tr><td colspan="4">जमा नोंद उपलब्ध नाही.</td></tr>';
+  html+="</tbody></table></div>";
+
+  html+=`<h3>खर्चाच्या नोंदी</h3>
+  <div class="tablewrap"><table>
+  <thead><tr><th>खर्चाचे नाव</th><th>श्रेणी</th><th>पेमेंट</th><th>रक्कम</th></tr></thead><tbody>`;
+
+  html+=expenses.map(x=>`<tr>
+  <td>${esc(x.name)}</td><td>${esc(x.category)}</td>
+  <td>${esc(x.mode)}</td><td>${money(x.amount)}</td></tr>`).join("");
+
+  if(!expenses.length)html+='<tr><td colspan="4">खर्च नोंद उपलब्ध नाही.</td></tr>';
+  html+="</tbody></table></div>";
+
+  area.innerHTML=html;
+
+ }catch(e){
+  area.innerHTML="रिपोर्ट मिळवताना समस्या: "+esc(friendlyError(e));
+ }
+}
+
+/* MONTHLY REPORT */
+async function loadMonthlyAccounts(){
+ if(!auth.currentUser)return;
+
+ const month=document.getElementById("monthlyReportMonth").value;
+ const department=document.getElementById("accDepartment").value;
+ if(!month){alert("महिना निवडा.");return;}
+
+ const area=document.getElementById("monthlyReport");
+ area.innerHTML="मासिक रिपोर्ट लोड होत आहे...";
+
+ try{
+  const all=await getAccountData();
+  const records=all.filter(x=>
+   x.department===department&&
+   (x.date||"").startsWith(month)
+  );
+
+  const s=accountSummary(records);
+  const dates=[...new Set(records.map(x=>x.date))].sort();
+
+  let html=`<h3>${esc(department)} - ${esc(month)}</h3>`;
+  html+=summaryHTML(s);
+
+  html+=`<h3>दिवसनिहाय मासिक हिशोब</h3>
+  <div class="tablewrap"><table>
+  <thead><tr>
+  <th>तारीख</th><th>रोख जमा</th><th>UPI जमा</th>
+  <th>इतर जमा</th><th>एकूण जमा</th><th>खर्च</th><th>निव्वळ</th>
+  </tr></thead><tbody>`;
+
+  dates.forEach(date=>{
+   const dayRecords=records.filter(x=>x.date===date);
+   const d=accountSummary(dayRecords);
+   html+=`<tr>
+   <td>${esc(date)}</td>
+   <td>${money(d.cash)}</td>
+   <td>${money(d.upi)}</td>
+   <td>${money(d.other)}</td>
+   <td>${money(d.income)}</td>
+   <td>${money(d.expense)}</td>
+   <td>${money(d.net)}</td>
+   </tr>`;
+  });
+
+  if(!dates.length)html+='<tr><td colspan="7">या महिन्यात नोंदी उपलब्ध नाहीत.</td></tr>';
+  html+="</tbody></table></div>";
+
+  area.innerHTML=html;
+
+ }catch(e){
+  area.innerHTML="मासिक रिपोर्ट मिळवताना समस्या: "+esc(friendlyError(e));
+ }
+}
+
+/* ALL DEPARTMENTS REPORT */
+async function loadAllDepartmentReport(){
+ if(!auth.currentUser)return;
+
+ const month=document.getElementById("allReportMonth").value;
+ if(!month){alert("महिना निवडा.");return;}
+
+ const area=document.getElementById("allDepartmentReport");
+ area.innerHTML="एकत्रित रिपोर्ट लोड होत आहे...";
+
+ const departments=["हॉटेल","पूजन सामग्री","फुल व इव्हेंट डेकोरेशन"];
+
+ try{
+  const all=await getAccountData();
+  const monthRecords=all.filter(x=>(x.date||"").startsWith(month));
+
+  let totalRecords=[];
+  let html=`<h3>सर्व विभागांचा रिपोर्ट - ${esc(month)}</h3>
+  <div class="tablewrap"><table>
+  <thead><tr>
+  <th>विभाग</th><th>रोख जमा</th><th>UPI जमा</th>
+  <th>इतर जमा</th><th>एकूण जमा</th><th>खर्च</th><th>निव्वळ</th>
+  </tr></thead><tbody>`;
+
+  departments.forEach(dept=>{
+   const records=monthRecords.filter(x=>x.department===dept);
+   totalRecords=totalRecords.concat(records);
+   const s=accountSummary(records);
+
+   html+=`<tr>
+   <td>${esc(dept)}</td>
+   <td>${money(s.cash)}</td>
+   <td>${money(s.upi)}</td>
+   <td>${money(s.other)}</td>
+   <td>${money(s.income)}</td>
+   <td>${money(s.expense)}</td>
+   <td>${money(s.net)}</td>
+   </tr>`;
+  });
+
+  const total=accountSummary(totalRecords);
+  html+=`<tr style="font-weight:bold;background:#fff0d0">
+  <td>एकूण तिन्ही विभाग</td>
+  <td>${money(total.cash)}</td>
+  <td>${money(total.upi)}</td>
+  <td>${money(total.other)}</td>
+  <td>${money(total.income)}</td>
+  <td>${money(total.expense)}</td>
+  <td>${money(total.net)}</td>
+  </tr>`;
+
+  html+="</tbody></table></div>";
+  html+=summaryHTML(total);
+
+  area.innerHTML=html;
+
+ }catch(e){
+  area.innerHTML="एकत्रित रिपोर्ट मिळवताना समस्या: "+esc(friendlyError(e));
+ }
+}
+
+/* INITIALIZE */
+addItem();
+</script>
+</body>
+</html>
