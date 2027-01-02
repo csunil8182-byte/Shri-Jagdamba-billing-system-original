@@ -81,6 +81,7 @@ header h2{font-size:19px}
 <button onclick="showPage('customers')">ग्राहक</button>
 <button onclick="showPage('accounts')">हिशोब</button>
 <button class="orange" onclick="showPage('backup')">Backup</button>
+<button class="red" onclick="showPage('adminReset')">Admin Settings</button>
 <button class="red" onclick="logoutUser()">Logout</button>
 </nav>
 
@@ -270,6 +271,34 @@ header h2{font-size:19px}
 <button id="backupPdfBtn" class="orange" style="width:100%;margin-top:10px" onclick="exportFirebaseBackupPDF()">वाचता येईल असा PDF Backup तयार करा</button>
 <p id="backupMessage" class="muted" aria-live="polite"></p>
 <p class="muted">सूचना: हा Backup डाउनलोड करून Google Drive किंवा इतर सुरक्षित ठिकाणी जतन करा. हा Export आहे; तो आपोआप Firebase मध्ये Restore करत नाही.</p>
+</div>
+</section>
+
+<section id="adminReset" class="page">
+<div class="card">
+<h3>Admin Settings – Database Reset</h3>
+<p><b>या विभागातून जुन्या बिलिंग नोंदी साफ करता येतील.</b></p>
+<p class="muted">ही प्रक्रिया Firebase Firestore मधील निवडलेल्या Collections मधील सर्व documents हटवेल. Firebase Authentication मधील Login Email आणि Password हटवले जाणार नाहीत.</p>
+<div class="stat" style="text-align:left">
+<strong style="font-size:16px">Reset मध्ये साफ होणारा डेटा</strong>
+<ul>
+<li>जुनी बिले – bills</li>
+<li>जुने ग्राहक – customers</li>
+<li>जुने जमा व खर्च – dailyAccounts</li>
+<li>इतर उपलब्ध नोंदी – expenses, cashEntries, stock, purchases</li>
+</ul>
+</div>
+<p><b>सुरक्षित राहणारे:</b> Login Email/Password, तसेच <code>settings/connectionTest</code>.</p>
+<p><b>बिल काउंटर:</b> <code>settings/billCounter</code> मधील <code>lastNumber</code> शून्य केला जाईल. पुढील बिल <b>SJ-00001</b> असेल.</p>
+<label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal">
+<input type="checkbox" id="resetBackupConfirmed" style="width:auto;margin:3px 0">
+<span>माझा JSON Backup आणि PDF Backup सुरक्षित डाउनलोड झाले आहेत.</span>
+</label>
+<label>पुष्टीसाठी खाली हे शब्द जसेच्या तसे टाइप करा: <code>JAGADAMBA RESET</code></label>
+<input id="resetConfirmText" placeholder="JAGADAMBA RESET" autocomplete="off">
+<button id="resetDatabaseBtn" class="red" style="width:100%" onclick="runDatabaseReset()">जुना डेटा साफ करा आणि नवीन सुरुवात करा</button>
+<p id="resetStatus" class="muted" aria-live="polite"></p>
+<p class="muted"><b>सूचना:</b> Delete प्रक्रिया सुरू झाल्यावर ती पूर्ण होऊ द्या. Firestore मधील documents च्या आत स्वतंत्र subcollections असतील तर त्या या प्रक्रियेत आपोआप हटणार नाहीत.</p>
 </div>
 </section>
 </div>
@@ -1381,6 +1410,105 @@ async function exportFirebaseBackup(){
    ". Firestore Rules मध्ये read permission तपासा.";
  }finally{
   if(button) button.disabled=false;
+ }
+}
+
+
+// Carefully confirmed database reset. Authentication users are never touched.
+async function deleteCollectionDocuments(collectionName){
+ let deleted = 0;
+
+ // Delete in small batches so collections larger than Firestore's 500-write
+ // batch limit are handled safely.
+ while(true){
+  const snapshot = await db.collection(collectionName).limit(400).get();
+  if(snapshot.empty) break;
+
+  const batch = db.batch();
+  snapshot.docs.forEach(doc=>{
+   batch.delete(doc.ref);
+  });
+  await batch.commit();
+  deleted += snapshot.size;
+ }
+ return deleted;
+}
+
+async function runDatabaseReset(){
+ const button = document.getElementById("resetDatabaseBtn");
+ const status = document.getElementById("resetStatus");
+ const confirmed = document.getElementById("resetBackupConfirmed").checked;
+ const phrase = document.getElementById("resetConfirmText").value.trim();
+
+ if(!auth.currentUser){
+  status.textContent = "कृपया आधी Login करा.";
+  return;
+ }
+ if(!confirmed){
+  status.textContent = "आधी JSON आणि PDF Backup सुरक्षित असल्याची खात्री करून checkbox निवडा.";
+  return;
+ }
+ if(phrase !== "JAGADAMBA RESET"){
+  status.textContent = "पुष्टीचे शब्द बरोबर टाइप करा: JAGADAMBA RESET";
+  return;
+ }
+
+ const firstConfirm = confirm(
+  "खात्री आहे का? bills, customers, dailyAccounts आणि इतर निवडलेल्या Collections मधील सर्व नोंदी हटवल्या जातील. ही कृती परत Undo करता येणार नाही."
+ );
+ if(!firstConfirm) return;
+
+ const secondConfirm = confirm(
+  "अंतिम पुष्टी: Firebase Authentication मधील Login सुरक्षित राहील; पण जुन्या Firestore नोंदी हटतील. Reset सुरू करू?"
+ );
+ if(!secondConfirm) return;
+
+ button.disabled = true;
+ status.textContent = "Reset सुरू आहे. कृपया पेज बंद करू नका...";
+
+ const collectionsToClear = [
+  "bills",
+  "customers",
+  "dailyAccounts",
+  "expenses",
+  "cashEntries",
+  "stock",
+  "purchases"
+ ];
+ const counts = {};
+
+ try{
+  for(const collectionName of collectionsToClear){
+   status.textContent = collectionName + " मधील नोंदी हटवत आहोत...";
+   counts[collectionName] = await deleteCollectionDocuments(collectionName);
+  }
+
+  // Preserve other settings documents (including connectionTest).
+  // Only reset the bill sequence used by saveBill().
+  await db.collection("settings").doc("billCounter").set({
+   lastNumber: 0
+  }, {merge:true});
+
+  status.textContent =
+   "नवीन सुरुवात पूर्ण झाली. हटवलेल्या नोंदी: " +
+   Object.entries(counts).map(([name,count])=>name+": "+count).join(" | ") +
+   ". बिल काउंटर SJ-00001 साठी तयार आहे. Login सुरक्षित आहे.";
+
+  document.getElementById("resetConfirmText").value = "";
+  document.getElementById("resetBackupConfirmed").checked = false;
+
+  // Refresh visible app data after reset.
+  if(typeof loadBills === "function") await loadBills();
+  if(typeof loadCustomers === "function") await loadCustomers();
+  if(typeof loadDailyAccounts === "function") await loadDailyAccounts();
+ }catch(error){
+  console.error("Database reset error:", error);
+  status.textContent =
+   "Reset पूर्ण झाला नाही किंवा मध्ये अडथळा आला: " +
+   (error.message || error.code || "अज्ञात त्रुटी") +
+   ". काही Collections मधील नोंदी आधीच हटल्या असू शकतात. पुन्हा करण्यापूर्वी डेटा तपासा.";
+ }finally{
+  button.disabled = false;
  }
 }
 
