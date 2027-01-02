@@ -92,7 +92,12 @@ header h2{font-size:19px}
 <div class="card">
 <h3>नवीन ग्राहक बिल</h3>
 <label>ग्राहकाचे नाव</label>
-<input id="custName" placeholder="ग्राहकाचे नाव" onblur="loadPreviousDue()">
+<div class="customer-autocomplete">
+<input id="custName" placeholder="ग्राहकाचे नाव टाइप करा..." autocomplete="off"
+ oninput="showCustomerSuggestions()" onfocus="showCustomerSuggestions()" onblur="hideCustomerSuggestionsLater()">
+<div id="customerSuggestions" class="customer-suggestions"></div>
+</div>
+<small class="muted">नाव टाइप केल्यावर जुळणारे जुने ग्राहक दिसतील. योग्य नाव निवडा; मोबाईल व पत्ता आपोआप भरला जाईल.</small>
 
 <label>मोबाईल नंबर</label>
 <input id="custPhone" type="tel" placeholder="मोबाईल नंबर" onblur="findCustomer()">
@@ -440,6 +445,64 @@ function calculate(){
   totalPayable,
   paid
  };
+}
+
+
+// Firebase मधील ग्राहकांची यादी autocomplete साठी cache मध्ये ठेवतो.
+let customerCache = [];
+let customerSuggestionTimer = null;
+
+function showCustomerSuggestions(){
+ const input=document.getElementById("custName");
+ const box=document.getElementById("customerSuggestions");
+ if(!input||!box) return;
+
+ const query=normalName(input.value);
+ if(!query){
+  box.style.display="none";
+  box.innerHTML="";
+  return;
+ }
+
+ const matches=customerCache.filter(c=>{
+  const name=normalName(c.name);
+  const phone=cleanPhone(c.phone);
+  return name.includes(query)||phone.includes(cleanPhone(query));
+ }).slice(0,8);
+
+ if(!matches.length){
+  box.innerHTML='<div class="customer-suggestion-empty">जुळणारा ग्राहक सापडला नाही. नवीन ग्राहक म्हणून पुढे जा.</div>';
+ }else{
+  box.innerHTML=matches.map((c,i)=>`
+   <div class="customer-suggestion" onmousedown="chooseCustomerSuggestion(${i})">
+    <b>${esc(c.name||"नाव नाही")}</b>
+    <small>मोबाईल: ${esc(c.phone||"-")} &nbsp; | &nbsp; पत्ता: ${esc(c.address||"-")}</small>
+   </div>
+  `).join("");
+ }
+ box.style.display="block";
+ window.currentCustomerMatches=matches;
+}
+
+function chooseCustomerSuggestion(index){
+ const c=window.currentCustomerMatches?.[index];
+ if(!c) return;
+
+ document.getElementById("custName").value=c.name||"";
+ document.getElementById("custPhone").value=c.phone||"";
+ document.getElementById("custAddress").value=c.address||"";
+ document.getElementById("customerSuggestions").style.display="none";
+ loadPreviousDue();
+}
+
+function hideCustomerSuggestionsLater(){
+ clearTimeout(customerSuggestionTimer);
+ customerSuggestionTimer=setTimeout(()=>{
+  const box=document.getElementById("customerSuggestions");
+  if(box) box.style.display="none";
+  // नाव पूर्ण टाइप करून थेट बाहेर क्लिक केले असल्यासही बाकी तपासा.
+  loadPreviousDue();
+ },180);
 }
 
 async function loadPreviousDue(){
@@ -1056,6 +1119,9 @@ async function loadCustomers(){
     due:dueMap[key]||0
    });
   });
+
+  // नवीन बिल फॉर्ममधील नाव-सर्चसाठी ग्राहकांची अद्ययावत यादी.
+  customerCache=customers.slice();
 
   const filtered=customers.filter(c=>{
    return normalName(
